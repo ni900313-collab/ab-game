@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>幾A幾B 多人連線</title>
+<meta name="theme-color" content="#fff8d6">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Huninn&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff8d6,#3a2c22);--panel:light-dark(#fffdf4,#4a392c);--soft:light-dark(#fff1bd,#544234);--ink:light-dark(#7a5236,#fff4d6);--dim:light-dark(#ad8a6c,#e0c9a8);--a:#c08a5e;--b:#ffd76e;--line:light-dark(#f7e4a6,#6e5845)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Huninn,"Noto Sans TC",system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+.num{font-family:Fredoka,Huninn,sans-serif;font-weight:700;letter-spacing:.04em}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;border:2px solid var(--line);border-radius:18px;background:var(--panel);cursor:pointer;box-shadow:0 3px 0 var(--line);transition:transform .08s}
+button:active:not(:disabled){transform:translateY(2px);box-shadow:none}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--b);outline-offset:2px}
+button:disabled{opacity:.35;cursor:default}
+.pri{background:var(--a);border-color:#a06f47;box-shadow:0 3px 0 #a06f47;color:#fff;font-weight:700}
+.wrap{max-width:560px;margin:0 auto;padding:16px 16px 28px}
+h1{font-size:44px;line-height:1.05;margin:8px 0 4px;color:var(--a)}
+.small{font-size:13px;color:var(--dim)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#lobby .hero{margin:14px 0 18px}
+.tiles{display:flex;gap:8px}.tiles span{flex:1;display:grid;place-items:center;aspect-ratio:3/4;border-radius:22px;background:var(--panel);border:2px solid var(--line);font-size:52px}
+.tiles span:nth-child(2){background:var(--a);color:#fff}.tiles span:nth-child(4){background:var(--b);color:#7a5236}
+label{display:block;font-size:14px;color:var(--dim);margin:14px 0 6px}
+input[type=text]{width:100%;min-height:48px;font-size:18px;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:var(--soft)}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1 1 140px}
+.card{background:var(--panel);border:2px solid var(--line);border-radius:24px;padding:14px 16px;margin-top:18px}
+.card h2{font-size:18px;margin:0 0 4px}
+#localNames input{margin-bottom:8px}
+#msg{min-height:22px;margin-top:12px;color:var(--a);font-weight:700}
+</style>
+<section id="lobby" class="wrap">
+  <h1>幾A幾B</h1>
+  <div class="small">多人連線猜數字・2–4 人</div>
+  <div class="hero"><div class="tiles num" aria-hidden="true"><span>5</span><span>A</span><span>3</span><span>B</span></div></div>
+  <label for="nm">你的暱稱</label>
+  <input type="text" id="nm" maxlength="10" placeholder="例如：Anny" autocomplete="nickname">
+  <div class="card">
+    <h2>題目碼模式（不用登入）</h2>
+    <div class="small">一人按「出新題目」，把代碼念給朋友；大家輸入同一組代碼拿到同一題，各自用手機猜，<b>猜最少次的人贏</b>。</div>
+    <div class="row" style="margin-top:12px"><select id="qd" aria-label="位數" style="flex:0 0 auto"><option value="3">3 位數</option><option value="4" selected>4 位數</option><option value="5">5 位數</option><option value="6">6 位數</option></select><button class="pri" id="bNewQ">出新題目</button></div>
+    <label for="qcode">或輸入朋友給的題目碼</label>
+    <div class="row"><input type="text" id="qcode" maxlength="5" placeholder="5 個英文字母" class="num" autocapitalize="characters" autocomplete="off"><button id="bQ">開始猜</button></div>
+  </div>
+  <div class="card">
+    <h2>即時連線房間</h2>
+    <div class="small" id="netState">載入中…</div>
+    <div class="row" style="margin-top:12px"><button class="pri" id="bCreate" disabled>建立房間</button></div>
+    <label for="code">或輸入朋友的房間代碼</label>
+    <div class="row"><input type="text" id="code" maxlength="4" inputmode="numeric" placeholder="4 位數代碼" class="num"><button id="bJoin" disabled>加入</button></div>
+  </div>
+  <div class="card">
+    <h2>同一支手機輪流玩</h2>
+    <div class="small">不需連線，輸入 2–4 位玩家名字</div>
+    <div id="localNames" style="margin-top:10px">
+      <input type="text" id="ln0" maxlength="10" placeholder="玩家 1">
+      <input type="text" id="ln1" maxlength="10" placeholder="玩家 2">
+      <input type="text" id="ln2" maxlength="10" placeholder="玩家 3（可空白）">
+      <input type="text" id="ln3" maxlength="10" placeholder="玩家 4（可空白）">
+    </div>
+    <button id="bLocal" style="width:100%">開始同機模式</button>
+  </div>
+  <div id="msg" role="status"></div>
+</section>
+
+<style>
+#game{display:flex;flex-direction:column;min-height:100vh;max-width:560px;margin:0 auto;padding:12px 14px 14px}
+.top{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.top b{font-size:22px}
+.pills{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 6px}
+.pill{padding:5px 12px;border-radius:999px;background:var(--panel);font-size:14px;border:2px solid var(--line)}
+.pill.on{border-color:var(--a);background:var(--soft)}.pill .you{color:var(--a);font-size:12px;margin-left:4px}
+.pill i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:0}
+#turnRow{margin:2px 0 8px}
+#turn{font-size:17px;font-weight:700;background:var(--panel);border:2px solid var(--line);border-radius:18px 18px 18px 6px;padding:8px 12px;flex:1}
+#hist{flex:1;overflow-y:auto;border-radius:22px;border:2px solid var(--line);background:rgba(0,0,0,.18);padding:6px 10px;min-height:120px;max-height:42vh}
+.h{display:grid;grid-template-columns:5.5em 1fr auto;gap:8px;align-items:center;padding:7px 2px;border-bottom:2px dashed var(--line)}
+.h:last-child{border-bottom:0}
+.h .who{font-size:13px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.h .g{font-size:22px}
+.h .r{font-size:16px;display:flex;gap:4px}.r i,.r em{font-style:normal;color:#fff;border-radius:999px;padding:1px 9px}.r i{background:var(--a)}.r em{background:var(--b);color:#7a5236}
+.h.mine .who{color:var(--ink)}
+#slots{display:flex;gap:8px;justify-content:center;margin:12px 0 10px}
+#slots span{width:52px;height:58px;display:grid;place-items:center;border-radius:20px;background:var(--panel);font-size:32px;border:2px dashed var(--a);color:var(--a)}
+#pad{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+#pad button{min-height:52px;font-size:24px}
+#pad .wide{grid-column:span 2;font-size:17px}
+#pad .send{grid-column:span 3}
+#hostCtl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+select{min-height:44px;border-radius:16px;background:var(--panel);border:1px solid var(--line);padding:0 10px;font-size:16px}
+#end{position:fixed;inset:0;background:rgba(122,82,54,.4);display:grid;place-items:center;padding:20px}
+#end .box{background:var(--panel);border:3px solid var(--line);border-radius:28px;padding:24px;text-align:center;max-width:360px;width:100%}
+#end .ans{font-size:46px;color:var(--a);margin:4px 0}
+</style>
+<section id="game" hidden>
+  <div class="top">
+    <div><b class="num" id="roomLbl"></b> <span class="small" id="digLbl"></span></div>
+    <div class="row" style="flex:0 0 auto;gap:6px"><button id="bGive" style="padding:0 12px" hidden>放棄看答案</button><button id="bLeave" style="padding:0 14px;flex:0 0 auto">離開</button></div>
+  </div>
+  <div class="pills" id="pills"></div>
+  <div id="hostCtl" hidden>
+    <label for="dsel" style="margin:0">位數</label>
+    <select id="dsel"><option>3</option><option selected>4</option><option>5</option><option>6</option></select>
+    <button class="pri" id="bStart" style="flex:1;padding:0 14px">開始遊戲</button>
+  </div>
+  <div id="turnRow"><div id="turn" role="status"></div></div>
+  <div id="hist"></div>
+  <div id="slots" class="num"></div>
+  <div id="pad" class="num"></div>
+  <div class="small" style="margin-top:8px">A＝數字和位置都對；B＝數字對但位置錯。數字不可重複。</div>
+  <div id="end" hidden><div class="box">
+    <div id="endTitle" style="font-size:22px;font-weight:700"></div>
+    <div class="small">答案是</div>
+    <div class="ans num" id="endAns"></div>
+    <div class="small" id="endInfo"></div>
+    <div class="row" style="margin-top:16px"><button class="pri" id="bAgain">再來一局</button><button class="pri" id="bCopy" hidden>複製成績</button><button id="bClose">看紀錄</button></div>
+  </div></div>
+</section>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let room=null,R=null,mode='',isHost=false,me=null,myName='',code='';
+let st=null,answer='',seen={},gn=0,buf='',pending=false,endShown=-1,hostGone=false;
+
+const QA='ABCDEFGHJKLMNPQRSTUVWXYZ';
+const qGen=d=>{let c=QA[(d-3)+4*Math.floor(Math.random()*6)];for(let i=0;i<4;i++)c+=QA[Math.floor(Math.random()*24)];return c};
+const qDig=c=>3+QA.indexOf(c[0])%4;
+const qAns=c=>{let h=2166136261;for(const ch of c)h=Math.imul(h^ch.charCodeAt(0),16777619);let x=h>>>0;const rnd=()=>{x=x+0x6D2B79F5|0;let t=Math.imul(x^x>>>15,1|x);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};const a=[...'0123456789'];for(let i=9;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a.slice(0,qDig(c)).join('')};
+const fmt=ms=>{const s=Math.max(0,Math.floor(ms/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const COL=['#c08a5e','#ffd76e','#e8b9a0','#d9b26a'];let lastLen=-1;
+const fresh=d=>({ph:'lobby',d,pl:[],t:0,h:[],w:-1,ans:'',r:0});
+const gen=d=>{const a=[...'0123456789'];for(let i=9;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a.slice(0,d).join('')};
+const score=(g,s)=>{let A=0,B=0;for(let i=0;i<g.length;i++){if(g[i]===s[i])A++;else if(s.includes(g[i]))B++}return[A,B]};
+const valid=(v,d)=>typeof v==='string'&&v.length===d&&/^\d+$/.test(v)&&new Set(v).size===d;
+const msg=t=>{$('msg').textContent=t};
+const getName=()=>($('nm').value.trim()||'玩家').slice(0,10);
+
+/* ---------- 連線（PeerJS 點對點） ---------- */
+let peer=null,conn=null,conns={};
+const PFX='jiab-room-';
+const netOK=!!window.Peer;
+if(netOK){$('netState').textContent='一人建立房間，其他人輸入代碼加入（不用登入）。';$('bCreate').disabled=false;$('bJoin').disabled=false}
+else $('netState').textContent='連線元件載入失敗，請檢查網路後重新整理；或先用其他模式。';
+function closeNet(){try{conn?.close()}catch(e){}try{peer?.destroy()}catch(e){}peer=null;conn=null;conns={}}
+function enterNet(c,host){
+  myName=getName();code=c;closeNet();
+  mode='net';isHost=host;hostGone=false;buf='';pending=false;st=null;
+  msg('連線中…');
+  if(host){
+    peer=new Peer(PFX+c,{debug:0});
+    peer.on('open',id=>{me=id;st=fresh(+$('dsel').value);st.pl=[{p:me,n:myName}];msg('');show();push()});
+    peer.on('connection',cn=>{
+      cn.on('open',()=>{conns[cn.peer]=cn;cn.send({t:'state',st})});
+      cn.on('data',d=>hostData(cn,d));
+      cn.on('close',()=>dropPeer(cn.peer));
+      cn.on('error',()=>dropPeer(cn.peer));
+    });
+  }else{
+    peer=new Peer({debug:0});
+    peer.on('open',id=>{
+      me=id;conn=peer.connect(PFX+c,{reliable:true});
+      conn.on('open',()=>{conn.send({t:'hello',n:myName});msg('');show()});
+      conn.on('data',d=>{
+        if(!d||typeof d!=='object')return;
+        if(d.t==='full'){msg('這個房間已滿或已開始，請等下一局。');return}
+        if(d.t==='state'&&d.st){const prev=st;st=d.st;if(pending&&(!prev||st.h.length!==prev.h.length||st.ph!=='play'))pending=false;render()}
+      });
+      conn.on('close',()=>{hostGone=true;render()});
+    });
+  }
+  peer.on('error',e=>{
+    const t=e?.type;
+    if(t==='unavailable-id'){msg('這個代碼剛好有人在用，請再按一次「建立房間」。');closeNet();mode=''}
+    else if(t==='peer-unavailable'){msg('找不到房間 '+c+'，請確認代碼，或請房主保持畫面開著。');closeNet();mode='';$('game').hidden=true;$('lobby').hidden=false}
+    else if(t==='network'||t==='server-error'||t==='socket-error'||t==='socket-closed'){msg('連線伺服器暫時連不上，請稍後重試或改用手機網路。')}
+    else msg('連線發生問題（'+(t||'未知')+'），請重新整理再試。');
+  });
+}
+$('bCreate').onclick=()=>enterNet(String(Math.floor(1000+Math.random()*9000)),true);
+$('bJoin').onclick=()=>{const c=$('code').value.trim();if(!/^\d{4}$/.test(c)){msg('請輸入 4 位數房間代碼。');return}enterNet(c,false)};
+
+function hostData(cn,d){
+  if(!d||typeof d!=='object'||!st)return;
+  if(d.t==='hello'){
+    const n=String(d.n||'玩家').slice(0,10);
+    const ex=st.pl.find(x=>x.p===cn.peer);
+    if(ex)ex.n=n;
+    else if(st.ph!=='play'&&st.pl.length<4)st.pl.push({p:cn.peer,n});
+    else{cn.send({t:'full'});return}
+  }else if(d.t==='guess'){
+    if(st.ph==='play'&&st.pl[st.t]?.p===cn.peer&&valid(d.v,st.d))apply(d.v);
+  }
+  push();
+}
+function dropPeer(id){
+  delete conns[id];if(!st)return;
+  const cur=st.pl[st.t]?.p;
+  st.pl=st.pl.filter(p=>p.p!==id);
+  if(st.ph==='play'){
+    let i=st.pl.findIndex(p=>p.p===cur);if(i<0)i=st.t%Math.max(st.pl.length,1);st.t=i;
+    if(st.pl.length<2){st.ph='end';st.w=-1;st.ans=answer}
+  }
+  push();
+}
+
+/* ---------- 遊戲邏輯（房主或同機） ---------- */
+function apply(v){
+  const [A,B]=score(v,answer);
+  st.h.push([st.t,v,A,B]);if(st.h.length>150)st.h.shift();
+  if(A===st.d){st.ph='end';st.w=st.t;st.ans=answer;st.t1=Date.now()}
+  else st.t=(st.t+1)%st.pl.length;
+}
+function start(){
+  if(st.pl.length<2){msg('至少需要 2 位玩家。');return}
+  st.d=+$('dsel').value;answer=gen(st.d);
+  Object.assign(st,{ph:'play',h:[],t:st.r%st.pl.length,w:-1,ans:'',r:st.r+1});
+  buf='';push();
+}
+function push(){if(mode==='net'&&isHost)for(const k in conns){try{conns[k].open&&conns[k].send({t:'state',st})}catch(e){}}render();snap()}
+$('bStart').onclick=start;$('bAgain').onclick=()=>{$('end').hidden=true;start()};
+$('bClose').onclick=()=>{$('end').hidden=true};
+$('dsel').onchange=()=>{if(st&&st.ph!=='play'){st.d=+$('dsel').value;buf='';push()}};
+
+$('bLocal').onclick=()=>{
+  const ns=[0,1,2,3].map(i=>$('ln'+i).value.trim().slice(0,10)).filter(Boolean);
+  if(ns.length<2){msg('同機模式請至少輸入 2 位玩家名字。');return}
+  mode='local';isHost=true;me=null;st=fresh(4);st.pl=ns.map((n,i)=>({p:'L'+i,n}));
+  buf='';show();push();
+};
+function enterCode(c){
+  c=String(c||'').trim().toUpperCase();
+  if(!/^[A-HJ-NP-Z]{5}$/.test(c)){msg('題目碼是 5 個英文字母（沒有 I 和 O），請再確認一次。');return}
+  mode='code';isHost=true;me='me';code=c;answer=qAns(c);
+  st=fresh(qDig(c));st.pl=[{p:'me',n:getName()}];st.ph='play';st.r=1;st.t0=Date.now();
+  buf='';giveArm=false;show();push();
+}
+let giveArm=false;
+$('bNewQ').onclick=()=>enterCode(qGen(+$('qd').value));
+$('bQ').onclick=()=>enterCode($('qcode').value);
+$('bGive').onclick=()=>{
+  if(!st||st.ph!=='play')return;
+  if(!giveArm){giveArm=true;$('bGive').textContent='再按一次確認';setTimeout(()=>{giveArm=false;$('bGive').textContent='放棄看答案'},3000);return}
+  giveArm=false;$('bGive').textContent='放棄看答案';st.ph='end';st.w=-1;st.ans=answer;st.t1=Date.now();push();
+};
+$('bCopy').onclick=()=>{
+  const n=st.h.length,txt=st.w>=0?`幾A幾B 題目 ${code}：我猜了 ${n} 次猜中（${fmt(st.t1-st.t0)}）`:`幾A幾B 題目 ${code}：我猜了 ${n} 次後放棄`;
+  navigator.clipboard?.writeText(txt).then(()=>{$('bCopy').textContent='已複製！'},()=>{$('bCopy').textContent='無法複製'});
+};
+setInterval(()=>{const c=$('clock');if(c&&mode==='code'&&st)c.textContent='⏱ '+fmt((st.t1||Date.now())-st.t0)},1000);
+$('bLeave').onclick=()=>{closeNet();mode='';st=null;answer='';$('end').hidden=true;$('game').hidden=true;$('lobby').hidden=false;msg('');snap()};
+
+/* ---------- 輸入 ---------- */
+const myTurn=()=>st&&st.ph==='play'&&(mode==='local'||mode==='code'||st.pl[st.t]?.p===me)&&!pending&&!hostGone;
+function key(k){
+  if(!myTurn())return;
+  if(k==='del')buf=buf.slice(0,-1);
+  else if(k==='clr')buf='';
+  else if(k==='ok'){
+    if(!valid(buf,st.d))return;
+    if(isHost)apply(buf),buf='',push();
+    else{if(!conn?.open){hostGone=true;render();return}pending=true;conn.send({t:'guess',v:buf});buf='';render()}
+    return;
+  }else if(buf.length<st.d&&!buf.includes(k))buf+=k;
+  render();
+}
+$('pad').addEventListener('click',e=>{const b=e.target.closest('button');if(b)key(b.dataset.k)});
+addEventListener('keydown',e=>{if($('game').hidden||e.target.tagName==='INPUT')return;
+  if(/^\d$/.test(e.key))key(e.key);else if(e.key==='Backspace')key('del');else if(e.key==='Enter')key('ok')});
+
+/* ---------- 畫面 ---------- */
+function show(){$('lobby').hidden=true;$('game').hidden=false;endShown=-1;render()}
+function render(){
+  if($('game').hidden)return;
+  $('roomLbl').textContent=mode==='net'?'房間 '+code:mode==='code'?'題目 '+code:'同機模式';
+  $('bGive').hidden=!(mode==='code'&&st?.ph==='play');
+  if(!st){$('turn').textContent='等待房主的畫面…（請確認代碼正確）';$('pills').innerHTML='';$('hist').innerHTML='';$('slots').innerHTML='';$('pad').innerHTML='';$('hostCtl').hidden=true;return}
+  $('digLbl').textContent=st.d+' 位數・不重複';
+  if(mode==='code')$('pills').innerHTML=`<span class="pill on">已猜 ${st.h.length} 次</span><span class="pill" id="clock">⏱ ${fmt((st.t1||Date.now())-st.t0)}</span>`;
+  else $('pills').innerHTML=st.pl.map((p,i)=>`<span class="pill${st.ph==='play'&&i===st.t?' on':''}"><i style="background:${COL[i%4]}"></i>${esc(p.n)}${p.p===me?'<span class="you">你</span>':''}${i===0&&mode==='net'?' 👑':''}</span>`).join('');
+  $('hostCtl').hidden=!(isHost&&st.ph!=='play'&&mode!=='code');
+  $('dsel').value=String(st.d);
+  let t='';
+  if(hostGone)t='和房主的連線中斷了，這局無法繼續。請重新建立房間。';
+  else if(st.ph==='lobby')t=isHost?(st.pl.length<2?'把房間代碼 '+code+' 告訴朋友，等人加入…':'人到齊了就按「開始遊戲」'):'已加入，等待房主開始…';
+  else if(mode==='code')t=st.ph==='play'?(st.h.length?'繼續猜！猜越少次越好':'題目碼 '+code+'，念給朋友一起猜吧！'):st.w>=0?'猜中了！':'答案揭曉';
+  else if(st.ph==='play'){const cur=st.pl[st.t];t=mode==='local'?'輪到 '+(cur?.n||'')+'（把手機交給他）':pending?'已送出，等待結果…':cur?.p===me?'輪到你猜！':'等待 '+(cur?.n||'')+' 猜…'}
+  else t=st.w>=0?(st.pl[st.w]?.n||'有人')+' 猜中了！':'遊戲結束';
+  $('turn').textContent=t;
+  $('hist').innerHTML=st.h.length?st.h.slice().reverse().map(([pi,g,A,B],k)=>`<div class="h${st.pl[pi]?.p===me?' mine':''}"><span class="who">${mode==='code'?'第 '+(st.h.length-k)+' 次':esc(st.pl[pi]?.n||'—')}</span><span class="g num">${esc(g)}</span><span class="r num"><i>${A}A</i> <em>${B}B</em></span></div>`).join(''):'<div class="small" style="padding:10px 2px">還沒有人猜。所有人的猜測和結果都會列在這裡，可以互相參考。</div>';
+  const on=myTurn();
+  $('slots').innerHTML=Array.from({length:st.d},(_,i)=>`<span style="${on?'':'opacity:.5'}">${esc(buf[i]||'')}</span>`).join('');
+  $('pad').innerHTML=[...'1234567890'].map(k=>`<button data-k="${k}" ${!on||buf.includes(k)||buf.length>=st.d?'disabled':''}>${k}</button>`).join('')+
+    `<button class="wide" data-k="del" ${on&&buf?'':'disabled'}>⌫ 刪除</button><button class="pri send" data-k="ok" ${on&&buf.length===st.d?'':'disabled'}>送出猜測</button>`;
+  if(st.ph==='end'&&endShown!==st.r){endShown=st.r;
+    $('endTitle').textContent=mode==='code'?(st.w>=0?'猜中了！🎉':'答案揭曉'):st.w>=0?(st.pl[st.w]?.p===me?'你贏了！🎉':(st.pl[st.w]?.n||'')+' 獲勝！'):'遊戲結束（人數不足）';
+    $('endAns').textContent=st.ans||'—';
+    const n=st.w>=0?st.h.filter(x=>x[0]===st.w).length:0;
+    $('endInfo').textContent=mode==='code'?(st.w>=0?`你猜了 ${st.h.length} 次，用時 ${fmt(st.t1-st.t0)}。和朋友比比看誰最少次！`:`猜了 ${st.h.length} 次後放棄`):st.w>=0?`共猜了 ${st.h.length} 次，贏家猜了 ${n} 次`:'';
+    $('bAgain').hidden=!isHost||mode==='code';$('bCopy').hidden=mode!=='code';$('bCopy').textContent='複製成績';$('end').hidden=false;
+  }
+}
+
+/* ---------- 同機模式重新整理後還原 ---------- */
+function snap(){window.claude?.hot?.snapshot?.(()=>mode==='local'||mode==='code'?{mode,st,answer,code}:{})}
+function boot(d){if(d&&d.mode==='code'&&d.st&&d.code){mode='code';isHost=true;me='me';code=d.code;answer=qAns(code);st=d.st;show();return}if(d&&d.mode==='local'&&d.st){mode='local';isHost=true;st=d.st;answer=d.answer||'';show()}}
+window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
